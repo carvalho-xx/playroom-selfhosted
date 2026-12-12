@@ -54,6 +54,7 @@ const labels = () => LABELS[getLang()] || LABELS.en;
 const mt = (key, vars = {}) => String(labels()[key] ?? LABELS.en[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ''));
 const normalizeTitle = (title) => String(title || '').normalize('NFKC').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/gu, ' ').trim().replace(/ +/g, ' ');
 const optionList = (values, selected, label = (v) => v) => values.map((v) => `<option value="${v}" ${v === selected ? 'selected' : ''}>${label(v)}</option>`).join('');
+let activeManualFormState = null;
 
 export function registerManualPlatforms(platforms, groups, noAchievements) {
   platforms.emulator = { get label() { return mt('emulator'); }, color: COLORS.emulator };
@@ -109,9 +110,10 @@ export function openManualForm(game, deps, preset = {}) {
     store: preset.store && STORES.includes(preset.store) ? preset.store : raw.store || 'other',
     emulator: raw.emulator || '', hours: raw.hours ?? '', lastPlayed: raw.lastPlayed ? String(raw.lastPlayed).slice(0, 10) : '',
     completed: Boolean(raw.completed), online: Boolean(raw.online), note: raw.note || '', cover: raw.cover || '', banner: raw.banner || '',
-    igdbId: raw.igdbId ?? null, timeToBeat: raw.timeToBeat ?? '', url: raw.url || '', results: null, searching: false, error: null,
+    igdbId: raw.igdbId ?? null, timeToBeat: raw.timeToBeat ?? '', url: raw.url || '', results: null, searching: false, searchRequest: 0, error: null,
     previousStore: preset.store && STORES.includes(preset.store) ? preset.store : raw.store || 'other', advancedOpen: false, existing: null,
   };
+  activeManualFormState = formState;
   const dialog = document.getElementById('gamepage');
   const draw = () => drawManualForm(formState, deps, game, draw);
   draw();
@@ -161,7 +163,7 @@ function drawManualForm(f, deps, original, redraw) {
   const form = document.getElementById('manualForm');
   const isCurrentForm = () => {
     const dialog = document.getElementById('gamepage');
-    return dialog?.open && document.getElementById('manualForm') === form;
+    return dialog?.open && activeManualFormState === f && Boolean(document.getElementById('manualForm'));
   };
   const keep = () => {
     const fd = new FormData(form);
@@ -187,19 +189,37 @@ function drawManualForm(f, deps, original, redraw) {
   });
   document.getElementById('manualSearch')?.addEventListener('click', async () => {
     keep();
-    if (!f.title.trim()) return;
-    const button = document.getElementById('manualSearch');
-    f.searching = true; f.error = null; if (button) button.disabled = true; redraw();
+    const query = f.title.trim();
+    if (!query) return;
+    const requestId = ++f.searchRequest;
+    f.searching = true;
+    f.results = null;
+    f.error = null;
+    redraw();
     try {
-      f.results = (await deps.api('GET', `api/covers?q=${encodeURIComponent(f.title)}&system=${encodeURIComponent(f.system)}`)).results;
-    } catch (e) { f.results = []; f.error = e.data?.message || e.message; }
+      const response = await deps.api('GET', `api/covers?q=${encodeURIComponent(query)}&system=${encodeURIComponent(f.system)}`);
+      if (requestId !== f.searchRequest) return;
+      f.results = Array.isArray(response?.results) ? response.results : [];
+    } catch (e) {
+      if (requestId !== f.searchRequest) return;
+      f.results = [];
+      f.error = e.data?.message || e.message;
+    }
+    if (requestId !== f.searchRequest) return;
     f.searching = false;
     if (isCurrentForm()) redraw();
   });
   form.querySelectorAll('[data-manual-pick]').forEach((button) => button.addEventListener('click', () => {
-    keep();
     const result = f.results[Number(button.dataset.manualPick)];
-    Object.assign(f, { title: result.name || f.title, cover: result.cover || '', banner: result.hero || '', igdbId: result.id });
+    if (!result) return;
+    keep();
+    // /api/covers returns cover and hero (not banner); map them to the manual form fields.
+    Object.assign(f, {
+      title: result.name || f.title,
+      cover: result.cover || '',
+      banner: result.hero || '',
+      igdbId: result.id,
+    });
     redraw();
   }));
   document.getElementById('manualOpenExisting')?.addEventListener('click', () => {
