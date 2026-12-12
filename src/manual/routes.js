@@ -7,6 +7,7 @@ export async function handleManualRoutes(req, res, pathname, ctx) {
   if (!ctx.requireOwner(req, res)) return true;
 
   let id = null;
+  if (req.method === 'GET' && match[1]) return false;
   if (match[1]) {
     try {
       id = decodeURIComponent(match[1]);

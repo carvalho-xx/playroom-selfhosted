@@ -1,6 +1,7 @@
 // Sync: fetches every platform and writes data/library.json
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { config } from './config.js';
 import { log, round1, scrub } from './util.js';
 import { syncSteam } from './connectors/steam.js';
@@ -27,9 +28,14 @@ export function readLibrary() {
 }
 
 function writeAtomic(file, data) {
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data));
-  fs.renameSync(tmp, file);
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(data));
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    throw e;
+  }
 }
 
 export function computeStats(games) {

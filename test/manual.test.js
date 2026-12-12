@@ -96,7 +96,8 @@ test('store CRUD, strict validation, IDs, duplicate keys and atomic persistence'
     const originalRename = fs.renameSync;
     let renameWasAtomic = false;
     fs.renameSync = function (from, to) {
-      renameWasAtomic = from === `${manualFile(dir)}.tmp`
+      renameWasAtomic = from.startsWith(`${manualFile(dir)}.${process.pid}.`)
+        && from.endsWith('.tmp')
         && to === manualFile(dir)
         && fs.existsSync(from)
         && !fs.existsSync(to);
@@ -111,7 +112,7 @@ test('store CRUD, strict validation, IDs, duplicate keys and atomic persistence'
     assert.equal(created.entry.igdbId, 1164);
     assert.equal(created.entry.timeToBeat, 23);
     assert.ok(fs.existsSync(manualFile(dir)));
-    assert.equal(fs.existsSync(`${manualFile(dir)}.tmp`), false, 'successful atomic writes leave no temp file');
+    assert.equal(fs.existsSync(`${manualFile(dir)}.tmp`), false, 'successful atomic writes leave no legacy temp file');
 
     const edited = upsertManual(dir, { title: 'Chrono Trigger DX', note: 'Renamed' }, created.id);
     assert.equal(edited.id, created.id, 'editing a title keeps its immutable ID');
@@ -131,12 +132,25 @@ test('store CRUD, strict validation, IDs, duplicate keys and atomic persistence'
     assert.equal(mapped.raw.title, 'Chrono Trigger DX');
     assert.equal(mapped.lastPlayed, '2026-11-20T00:00:00.000Z');
 
+    const blankHours = upsertManual(dir, { title: 'Blank hours', platform: 'pc', hours: '   ', online: null, store: '' });
+    assert.equal(blankHours.entry.hours, null);
+    assert.equal(blankHours.entry.store, 'other');
+    assert.equal(blankHours.entry.online, null);
+    assert.equal(syncManual(dir).games.find((game) => game.id === blankHours.id).online, null);
+
     for (const bad of [
       { title: 'Bad cover', platform: 'pc', cover: 'javascript:alert(1)' },
       { title: 'Bad banner', platform: 'pc', banner: 'javascript:alert(1)' },
       { title: 'Bad link', platform: 'pc', url: 'javascript:alert(1)' },
       { title: 'Bad date', platform: 'pc', lastPlayed: '2026-02-31' },
       { title: 'Bad hours', platform: 'pc', hours: -1 },
+      { title: 'Too many hours', platform: 'pc', hours: 100001 },
+      { title: 'Bad time to beat', platform: 'pc', timeToBeat: 0 },
+      { title: 'Bad IGDB id', platform: 'pc', igdbId: 'abc' },
+      { title: 'Bad store', platform: 'pc', store: 'unknown' },
+      { title: 'Bad URL control', platform: 'pc', cover: 'https://example.com/cov\u0000er.jpg' },
+      { title: 'Bad HTTP URL', platform: 'pc', url: 'http://example.com' },
+      { title: 'Bad completed', platform: 'pc', completed: 'yes' },
       { title: 'Bad platform', platform: 'unknown' },
     ]) assert.throws(() => upsertManual(dir, bad), { code: 'invalid' }, JSON.stringify(bad));
 

@@ -14,7 +14,7 @@ const DEFAULT_SYSTEM = {
   nintendo: 'Nintendo', mobile: 'Mobile', other: 'Other',
 };
 const TEXT_CONTROLS = /[\u0000-\u001f\u007f]/g;
-const HTTPS_URL = /^https:\/\/[^\s"'<>]{4,500}$/;
+const HTTPS_URL = /^https:\/\/[^\s"'<>\u0000-\u001f\u007f]{4,500}$/;
 
 export function manualFile(dataDir) {
   return path.join(dataDir, 'manual.json');
@@ -58,8 +58,15 @@ export function readManual(dataDir) {
 function writeManual(dataDir, data) {
   const file = manualFile(dataDir);
   fs.mkdirSync(dataDir, { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(data, null, 2));
-  fs.renameSync(`${file}.tmp`, file);
+  const hex = crypto.randomBytes(6).toString('hex');
+  const tmp = `${file}.${process.pid}.${hex}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    throw e;
+  }
 }
 
 function cleanEntry(input, previous = {}) {
@@ -71,12 +78,16 @@ function cleanEntry(input, previous = {}) {
 
   const rawSystem = input?.system ?? previous.system;
   const system = optionalText(rawSystem, 60) || DEFAULT_SYSTEM[platform];
-  const rawStore = input?.store ?? (platform === 'pc' ? previous.store : null);
-  if (platform === 'pc' && rawStore != null && !MANUAL_STORES.includes(rawStore)) throw invalid('Unknown PC store');
+  let rawStore = input?.store ?? (platform === 'pc' ? previous.store : null);
+  if (platform === 'pc') {
+    if (rawStore === '' || rawStore === undefined || rawStore === null) rawStore = 'other';
+    if (!MANUAL_STORES.includes(rawStore)) throw invalid('Unknown PC store');
+  }
   const rawEmulator = input?.emulator ?? (platform === 'emulator' ? previous.emulator : null);
 
   let hours = input?.hours;
   if (hours === undefined) hours = previous.hours;
+  if (typeof hours === 'string') hours = hours.trim();
   if (hours === '' || hours === null) hours = null;
   else if (hours !== undefined) {
     if (typeof hours !== 'number' && typeof hours !== 'string') throw invalid('Invalid playtime');
@@ -92,7 +103,7 @@ function cleanEntry(input, previous = {}) {
 
   const bool = (key) => {
     const value = input?.[key] === undefined ? previous[key] : input[key];
-    if (value === undefined || value === null || value === '') return false;
+    if (value === undefined || value === null || value === '') return null;
     if (typeof value !== 'boolean') throw invalid(`Invalid ${key} value`);
     return value;
   };
@@ -168,7 +179,7 @@ export function syncManual(dataDir) {
     raw: {
       title: g.title, platform: g.platform, system: g.system, store: g.store ?? null,
       emulator: g.emulator ?? null, hours: g.hours ?? '', lastPlayed: g.lastPlayed || '',
-      completed: Boolean(g.completed), online: Boolean(g.online), cover: g.cover || '',
+      completed: Boolean(g.completed), online: g.online ?? null, cover: g.cover || '',
       banner: g.banner || '', igdbId: g.igdbId ?? null, timeToBeat: g.timeToBeat ?? null,
       note: g.note || '', url: g.url || '',
     },
@@ -240,6 +251,15 @@ export function refreshManualLibrary(deps) {
 
     const res = syncManual(deps.config.dataDir);
     await deps.enrichFromIgdb(res.games, deps.config.igdb, deps.config.dataDir, deps.readNotes()).catch((e) => deps.log('igdb', e.message));
+
+    // Re-read after enrichment: another sync may have replaced library.json meanwhile.
+    lib = deps.readLibrary();
+    if (!lib) {
+      await deps.runSync();
+      lib = deps.readLibrary();
+    }
+    if (!lib) return null;
+
     try {
       deps.recordSnapshot(res.games, { partial: true });
     } catch (e) {
