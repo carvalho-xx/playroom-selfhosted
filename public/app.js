@@ -1678,6 +1678,7 @@ async function api(method, url, body) {
 const manualDeps = {
   api, caseArt, img, esc, load, openGame, gameById, PLATFORMS,
   get igdbEnabled() { return Boolean(state.lib?.igdbEnabled); },
+  get library() { return state.lib; },
 };
 
 // ---------- Navigation ----------

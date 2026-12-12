@@ -162,6 +162,18 @@ test('store CRUD, strict validation, IDs, duplicate keys and atomic persistence'
   }
 });
 
+test('store rejects a manual duplicate of an already synchronized game', () => {
+  const dir = tempDir();
+  try {
+    const library = { games: [{ id: 'steam-123', title: 'Hollow Knight', platform: 'pc', manual: false, store: 'steam' }] };
+    assert.throws(() => upsertManual(dir, { title: 'Hollow Knight', platform: 'pc', system: 'PC', store: 'gog' }, null, library), { code: 'exists' });
+    const otherPlatform = upsertManual(dir, { title: 'Hollow Knight', platform: 'nintendo', system: 'Switch' }, null, library);
+    assert.match(otherPlatform.id, /^manual-[a-f0-9]{12}$/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('store enforces the maximum game count and validates backup shapes', () => {
   const dir = tempDir();
   try {

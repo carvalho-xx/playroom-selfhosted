@@ -134,7 +134,7 @@ function cleanEntry(input, previous = {}) {
 }
 
 /** Adds or edits a game. Its generated ID remains stable when its title changes. */
-export function upsertManual(dataDir, input, existingId = null) {
+export function upsertManual(dataDir, input, existingId = null, library = null) {
   const data = readManual(dataDir);
   const index = existingId ? data.games.findIndex((game) => game.id === existingId) : -1;
   if (existingId && index < 0) throw invalid('Game not found', 'notFound');
@@ -149,6 +149,12 @@ export function upsertManual(dataDir, input, existingId = null) {
     updatedAt: new Date().toISOString(),
   };
   const key = (game) => `${normTitle(game.title)}\0${game.platform}\0${String(game.system || '').toLowerCase()}`;
+  if (!existingId && Array.isArray(library?.games)) {
+    const existing = library.games.find((game) => !game.manual
+      && game.platform === entry.platform
+      && normTitle(game.title) === normTitle(entry.title));
+    if (existing) throw invalid(`This title already exists on ${entry.platform}: ${existing.title}`, 'exists');
+  }
   if (data.games.some((game, i) => i !== index && key(game) === key(entry))) {
     throw invalid('A game with this title, platform and system already exists', 'exists');
   }

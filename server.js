@@ -509,7 +509,7 @@ async function handle(req, res) {
       }
     }
 
-    if (await handleManualRoutes(req, res, pathname, { requireOwner, readBody, json, fail, refreshManual, dataDir: config.dataDir })) return;
+    if (await handleManualRoutes(req, res, pathname, { requireOwner, readBody, json, fail, refreshManual, readLibrary, dataDir: config.dataDir })) return;
 
     return fail(res, 404, 'notFound', 'Unknown endpoint');
   }

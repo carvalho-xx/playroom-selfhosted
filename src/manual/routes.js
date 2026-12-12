@@ -40,7 +40,8 @@ export async function handleManualRoutes(req, res, pathname, ctx) {
     }
 
     const body = await ctx.readBody(req);
-    const result = upsertManual(ctx.dataDir, body, req.method === 'PUT' ? id : null);
+    const library = ctx.readLibrary ? ctx.readLibrary() : null;
+    const result = upsertManual(ctx.dataDir, body, req.method === 'PUT' ? id : null, library);
     await ctx.refreshManual();
     ctx.json(res, 200, { id: result.id });
     return true;

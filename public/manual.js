@@ -13,6 +13,7 @@ const LABELS = {
     search: 'Search IGDB', searching: 'Searching…', noResults: 'No games found.', coverHint: 'Choose a cover from IGDB or add one in advanced options.',
     advanced: 'Advanced options', cover: 'Cover URL (HTTPS)', banner: 'Banner URL (HTTPS)', timeToBeat: 'Time to beat (hours)', url: 'External link (HTTPS)',
     save: 'Save game', cancel: 'Cancel', delete: 'Delete game', deleteConfirm: 'Delete “{title}”? This cannot be undone.', manual: 'Manual',
+    existingTitle: 'This title already exists on this platform:', existingOpen: 'Open existing game',
   },
   fr: {
     add: '+ Ajouter un jeu', globalAdd: '+ Ajouter', addTitle: 'Ajouter un jeu', editTitle: 'Modifier le jeu',
@@ -23,6 +24,7 @@ const LABELS = {
     search: 'Chercher sur IGDB', searching: 'Recherche…', noResults: 'Aucun jeu trouvé.', coverHint: 'Choisissez une jaquette IGDB ou ajoutez-en une dans les options avancées.',
     advanced: 'Options avancées', cover: 'URL de jaquette (HTTPS)', banner: 'URL de bannière (HTTPS)', timeToBeat: 'Durée pour terminer (heures)', url: 'Lien externe (HTTPS)',
     save: 'Enregistrer', cancel: 'Annuler', delete: 'Supprimer le jeu', deleteConfirm: 'Supprimer « {title} » ? Cette action est irréversible.', manual: 'Manuel',
+    existingTitle: 'Ce titre existe déjà sur cette plateforme :', existingOpen: 'Ouvrir le jeu existant',
   },
   'pt-BR': {
     add: '+ Adicionar jogo', globalAdd: '+ Adicionar', addTitle: 'Adicionar jogo', editTitle: 'Editar jogo',
@@ -33,6 +35,7 @@ const LABELS = {
     search: 'Buscar no IGDB', searching: 'Buscando…', noResults: 'Nenhum jogo encontrado.', coverHint: 'Escolha uma capa do IGDB ou adicione uma nas opções avançadas.',
     advanced: 'Opções avançadas', cover: 'URL da capa (HTTPS)', banner: 'URL do banner (HTTPS)', timeToBeat: 'Tempo para zerar (horas)', url: 'Link externo (HTTPS)',
     save: 'Salvar jogo', cancel: 'Cancelar', delete: 'Excluir jogo', deleteConfirm: 'Excluir “{title}”? Esta ação não pode ser desfeita.', manual: 'Manual',
+    existingTitle: 'Este título já existe nesta plataforma:', existingOpen: 'Abrir jogo existente',
   },
 };
 
@@ -49,6 +52,7 @@ const EMULATORS = ['RetroArch', 'Dolphin', 'PCSX2', 'PPSSPP', 'DuckStation', 'Ce
 const DEFAULTS = { pc: 'PC (Windows)', emulator: 'Super Nintendo', playstation: 'PS5', xbox: 'Xbox Series', nintendo: 'Switch 2', mobile: 'Android', other: 'Other' };
 const labels = () => LABELS[getLang()] || LABELS.en;
 const mt = (key, vars = {}) => String(labels()[key] ?? LABELS.en[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ''));
+const normalizeTitle = (title) => String(title || '').normalize('NFKC').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/gu, ' ').trim().replace(/ +/g, ' ');
 const optionList = (values, selected, label = (v) => v) => values.map((v) => `<option value="${v}" ${v === selected ? 'selected' : ''}>${label(v)}</option>`).join('');
 
 export function registerManualPlatforms(platforms, groups, noAchievements) {
@@ -106,7 +110,7 @@ export function openManualForm(game, deps, preset = {}) {
     emulator: raw.emulator || '', hours: raw.hours ?? '', lastPlayed: raw.lastPlayed ? String(raw.lastPlayed).slice(0, 10) : '',
     completed: Boolean(raw.completed), online: Boolean(raw.online), note: raw.note || '', cover: raw.cover || '', banner: raw.banner || '',
     igdbId: raw.igdbId ?? null, timeToBeat: raw.timeToBeat ?? '', url: raw.url || '', results: null, searching: false, error: null,
-    previousStore: preset.store && STORES.includes(preset.store) ? preset.store : raw.store || 'other', advancedOpen: false,
+    previousStore: preset.store && STORES.includes(preset.store) ? preset.store : raw.store || 'other', advancedOpen: false, existing: null,
   };
   const dialog = document.getElementById('gamepage');
   const draw = () => drawManualForm(formState, deps, game, draw);
@@ -148,7 +152,7 @@ function drawManualForm(f, deps, original, redraw) {
           <div class="field-row"><label class="field"><span>${mt('timeToBeat')}</span><input class="select" type="number" name="timeToBeat" min="0.1" max="10000" step="0.1" value="${deps.esc(f.timeToBeat)}"></label>
           <label class="field"><span>${mt('url')}</span><input class="select" type="url" pattern="https://.*" name="url" value="${deps.esc(f.url)}" placeholder="https://…"></label></div>
         </div></details>
-        ${f.error ? `<p class="form-error">${deps.esc(f.error)}</p>` : ''}
+        ${f.error ? `<p class="form-error">${deps.esc(f.error)}${f.existing ? `<br><button class="btn ghost" type="button" id="manualOpenExisting">${mt('existingOpen')}</button>` : ''}</p>` : ''}
         <div class="reel-actions"><button class="btn" type="submit">${mt('save')}</button><button class="btn ghost" type="button" id="manualCancel">${mt('cancel')}</button>${f.id ? `<button class="btn ghost danger" type="button" id="manualDelete">${mt('delete')}</button>` : ''}</div>
       </div>
     </div>
@@ -198,6 +202,9 @@ function drawManualForm(f, deps, original, redraw) {
     Object.assign(f, { title: result.name || f.title, cover: result.cover || '', banner: result.hero || '', igdbId: result.id });
     redraw();
   }));
+  document.getElementById('manualOpenExisting')?.addEventListener('click', () => {
+    if (f.existing) deps.openGame(f.existing.id);
+  });
   document.getElementById('manualCancel').addEventListener('click', () => {
     if (original?.id && deps.gameById(original.id)) deps.openGame(original.id);
     else document.getElementById('gamepage').close();
@@ -215,6 +222,17 @@ function drawManualForm(f, deps, original, redraw) {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     keep();
+    if (!f.id) {
+      const existing = (deps.library?.games || []).find((game) => !game.manual
+        && game.platform === f.platform
+        && normalizeTitle(game.title) === normalizeTitle(f.title));
+      if (existing) {
+        f.existing = existing;
+        f.error = `${mt('existingTitle')} ${existing.title}`;
+        redraw();
+        return;
+      }
+    }
     const body = {
       title: f.title, platform: f.platform, system: f.system, store: f.platform === 'pc' ? f.store : null,
       emulator: f.platform === 'emulator' ? f.emulator : null,
