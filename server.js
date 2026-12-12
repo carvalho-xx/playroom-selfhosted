@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { config, ROOT } from './src/config.js';
 import * as auth from './src/auth.js';
 import { loadSettings, updateSettings, publicSettings, newWidgetKey } from './src/settings.js';
-import { runSync, readLibrary, isSyncing, computeStats, refreshNintendo } from './src/sync.js';
+import { runSync, readLibrary, isSyncing, computeStats, refreshNintendo, refreshManual } from './src/sync.js';
 import { upsertNintendo, removeNintendo, ensureNintendoFile } from './src/connectors/nintendo.js';
 import { log, scrub } from './src/util.js';
 import { searchIgdb } from './src/connectors/igdb.js';
@@ -19,6 +19,7 @@ import { buildJsonExport, buildCsvExport, buildBackup, restoreBackup } from './s
 import { send as sendWebhook } from './src/notify.js';
 import { parsePlayniteFile, saveImport, readImport, removeImport, MAX_FILE as PLAYNITE_MAX } from './src/connectors/playnite.js';
 import { startUpdateCheck, updateInfo } from './src/updates.js';
+import { handleManualRoutes } from './src/manual/routes.js';
 
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -507,6 +508,8 @@ async function handle(req, res) {
           : fail(res, 400, 'invalid', 'Invalid game');
       }
     }
+
+    if (await handleManualRoutes(req, res, pathname, { requireOwner, readBody, json, fail, refreshManual, dataDir: config.dataDir })) return;
 
     return fail(res, 404, 'notFound', 'Unknown endpoint');
   }
