@@ -177,7 +177,7 @@ export async function enrichFromIgdb(games, igdb, dataDir, notes = {}) {
       g.online = m.includes(5) || m.includes(6) || ((m.includes(2) || m.includes(3)) && !m.includes(1));
     }
     if (g.platform === 'steam') continue; // Steam keeps its official artwork
-    const manualCover = g.platform === 'nintendo' && g.cover;
+    const manualCover = (g.platform === 'nintendo' || g.manual) && g.cover;
     if (found.cover && !manualCover) {
       if (g.cover && !g.coverFallback) g.coverFallback = g.cover;
       g.cover = found.cover;

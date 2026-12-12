@@ -14,6 +14,7 @@ import { recordSnapshot } from './history.js';
 import { notifyChanges } from './notify.js';
 import { readNotes } from './notes.js';
 import { buildDemoLibrary, buildDemoHistory } from './demo.js';
+import { syncManual, refreshManualLibrary } from './manual/store.js';
 
 export const libraryFile = () => path.join(config.dataDir, 'library.json');
 
@@ -78,13 +79,14 @@ async function doSync() {
   }
 
   const previous = readLibrary();
-  const prevGames = (platform) => (previous?.games ?? []).filter((g) => g.platform === platform);
+  const prevGames = (platform) => (previous?.games ?? []).filter((g) => platform === 'manual' ? g.manual : g.platform === platform);
 
   const tasks = {
     steam: config.steam.apiKey && config.steam.steamId ? () => syncSteam(config.steam) : null,
     playstation: config.psn.npsso ? () => syncPlayStation(config.psn) : null,
     xbox: config.xbox.openxblKey ? () => syncXbox(config.xbox, prevGames('xbox')) : null,
     nintendo: () => syncNintendo(config.dataDir),
+    manual: () => syncManual(config.dataDir),
     romm: config.romm.url && config.romm.token ? () => syncRomm(config.romm, prevGames('romm')) : null,
     pc: readImport(config.dataDir) ? () => syncPlaynite(config.dataDir) : null,
   };
@@ -163,6 +165,14 @@ export async function refreshNintendo() {
   lib.stats = computeStats(lib.games);
   writeAtomic(libraryFile(), lib);
   return lib;
+}
+
+/** After a manual game is added, edited or removed: refresh only manual entries. */
+export function refreshManual() {
+  return refreshManualLibrary({
+    config, readLibrary, writeAtomic, libraryFile, runSync, enrichFromIgdb, recordSnapshot, readNotes, computeStats, log,
+    waitForRunning: async () => { if (running) await running.catch(() => {}); },
+  });
 }
 
 // Command line: node src/sync.js
