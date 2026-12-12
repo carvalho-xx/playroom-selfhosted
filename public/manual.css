@@ -1,0 +1,52 @@
+/* Isolated styles for generic manual games; keep upstream styles.css untouched. */
+:root {
+  --emulator: #b18cff;
+  --mobile: #38bdf8;
+  --other: #f59e0b;
+}
+
+.manual-add {
+  background: var(--c, var(--pc));
+  color: #fff;
+  padding: 11px 18px;
+  font-size: 15px;
+}
+.manual-add:hover { filter: brightness(1.12); }
+.manual-topbar {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  color: var(--night);
+  background: var(--xp);
+  font: 600 14px/1 var(--display);
+  white-space: nowrap;
+}
+.manual-topbar:hover { background: #ffda70; }
+.manual-form { --c: var(--pc); }
+.manual-form h2 { color: var(--c); }
+.manual-cover .case { box-shadow: 0 16px 40px rgba(0,0,0,.6); }
+.manual-form .nin-fields { align-content: start; }
+.manual-form .field-row { align-items: end; }
+.manual-form input[type="date"] { color-scheme: dark; }
+.manual-form .manual-advanced {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255,255,255,.025);
+}
+.manual-form .manual-advanced summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-weight: 600;
+}
+.manual-form .manual-advanced[open] summary { margin-bottom: 14px; color: var(--text); }
+.manual-form .manual-advanced .nin-fields { gap: 14px; }
+.manual-tag { color: var(--emulator); border-color: color-mix(in srgb, var(--emulator) 45%, transparent); }
+
+@media (max-width: 860px) {
+  .manual-add { width: 100%; }
+  .manual-topbar { padding: 8px 10px; font-size: 12px; }
+}
+
+@media (max-width: 560px) {
+  .manual-topbar { max-width: 82px; overflow: hidden; text-overflow: ellipsis; }
+}

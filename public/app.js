@@ -1,5 +1,6 @@
 // Playroom front end: plain JavaScript, no framework
 import { t, LANGS, getLang, setLang, initLang } from './i18n.js';
+import { registerManualPlatforms, renderManualToolbarBtn, renderManualTopbarBtn, openManualForm, manualGameTags } from './manual.js';
 
 const PLATFORMS = {
   // Category of the top bar: PlayStation, Xbox and Nintendo in one tab
@@ -40,6 +41,7 @@ const GROUPS = {
   pc: { members: ['pc', 'steam'], sources: STORES, sourceOf: (g) => storeOfGame(g), labelOf: (s) => storeLabel(s) },
   emu: { members: Object.keys(EMU_SOURCES), sources: EMU_SOURCES, sourceOf: (g) => g.platform, labelOf: (s) => EMU_SOURCES[s]?.label || s },
 };
+registerManualPlatforms(PLATFORMS, GROUPS, NO_ACHIEVEMENTS);
 const groupOf = (g) => Object.keys(GROUPS).find((k) => GROUPS[k].members.includes(g.platform)) || null;
 const TIERS = ['S', 'A', 'B', 'C', 'D'];
 const STATUS_KEYS = ['todo', 'playing', 'done', 'dropped', 'ignored'];
@@ -1148,7 +1150,7 @@ function renderList(key) {
       <div class="toolbar">
         <input class="search" id="q" type="search" placeholder="${esc(t('list.search'))}" value="${esc(state.view.q)}" aria-label="${esc(t('list.search'))}">
         <select class="select" id="sort" aria-label="${esc(t('list.sortBy'))}">${Object.entries(SORTS).map(([k, [l]]) => `<option value="${k}" ${state.view.sort === k ? 'selected' : ''}>${t(l)}</option>`).join('')}</select>
-        ${(key === 'nintendo' || (key === 'console' && state.view.store === 'nintendo')) && isOwner() ? `<button class="btn add-btn" id="addNintendo">${t('list.add')}</button>` : ''}
+        ${renderManualToolbarBtn(key, state.view.store, isOwner())}
         ${isDone ? '' : `<div class="seg" role="group" aria-label="${esc(t('list.filter'))}">${Object.entries(FILTERS).map(([k, l]) => `<button data-filter="${k}" aria-pressed="${state.view.filter === k}">${t(l)}</button>`).join('')}</div>`}
         <span class="count" id="count"></span>
       </div>
@@ -1178,7 +1180,7 @@ function renderList(key) {
   let timer;
   $('#q').addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => { state.view.q = e.target.value; draw(); }, 120); });
   $('#sort').addEventListener('change', (e) => { state.view.sort = e.target.value; draw(); });
-  $('#addNintendo')?.addEventListener('click', () => openNintendoForm(null));
+  $('#addManual')?.addEventListener('click', (e) => openManualForm(null, manualDeps, { platform: e.currentTarget.dataset.platform, store: e.currentTarget.dataset.store }));
   app.querySelectorAll('[data-store]').forEach((b) => b.addEventListener('click', () => {
     state.view.store = b.dataset.store || null;
     app.querySelectorAll('[data-store]').forEach((x) => x.setAttribute('aria-pressed', x === b));
@@ -1306,6 +1308,7 @@ function drawGame(g) {
   if (['emu', 'console'].includes(groupOf(g))) tags.unshift(`<span class="tag">${esc(PLATFORMS[groupOf(g)].label)}</span>`);
   // "PC (Windows)" says nothing more next to the store; an emulated system (Nintendo 64…) does
   if (g.system && g.system !== P.label && !(g.platform === 'pc' && /^PC\b/i.test(g.system))) tags.push(`<span class="tag">${esc(g.system)}</span>`);
+  tags.push(...manualGameTags(g, esc));
   if (live?.gameId === g.id) tags.push(`<span class="tag live"><span class="pulse"></span>${t('gp.playing')}</span>`);
   if (isOnline(g)) tags.push(`<span class="tag online">${GLOBE}${t('f.online')}</span>`);
   if (isCoop(g)) tags.push(`<span class="tag online">${t('f.coop')}</span>`);
@@ -1343,7 +1346,8 @@ function drawGame(g) {
         ${noteBlock(g)}
         <div class="gp-actions">
           ${g.url ? `<a class="btn ghost" href="${esc(g.url)}" target="_blank" rel="noopener">${esc(t('gp.openOn', { p: P.label }))}</a>` : ''}
-          ${g.platform === 'nintendo' && isOwner() ? `<button class="btn ghost" id="editNintendo">${t('gp.editGame')}</button>` : ''}
+          ${g.manual && isOwner() ? `<button class="btn ghost" id="editManual">${t('gp.editGame')}</button>` : ''}
+          ${!g.manual && g.platform === 'nintendo' && isOwner() ? `<button class="btn ghost" id="editNintendo">${t('gp.editGame')}</button>` : ''}
           ${isOwner() && !state.colPicking ? `<button class="btn ghost" id="colPick">${t('col.addTo')}</button>` : ''}
           ${isOwner() ? `<button class="btn ghost danger" id="hideGame" title="${esc(t('gp.hideHint'))}">${t('gp.hide')}</button>` : ''}
         </div>
@@ -1366,6 +1370,7 @@ function drawGame(g) {
     renderPage();
   }));
   $('#editNintendo')?.addEventListener('click', () => openNintendoForm(g));
+  $('#editManual')?.addEventListener('click', () => openManualForm(g, manualDeps));
   $('#coverPick')?.addEventListener('click', () => {
     state.picking = true;
     state.pick = { q: g.title, results: null, error: null };
@@ -1670,6 +1675,8 @@ async function api(method, url, body) {
   throw err;
 }
 
+const manualDeps = { api, caseArt, img, esc, load, openGame, gameById, PLATFORMS };
+
 // ---------- Navigation ----------
 const currentRoute = () => location.hash.replace(/^#\/?/, '');
 
@@ -1706,6 +1713,7 @@ function chrome() {
   });
   $('#footer').textContent = t('footer', { ago: ago(lib.generatedAt), date: date(lib.generatedAt) });
   $('#syncBtn').hidden = !isOwner();
+  renderManualTopbarBtn(isOwner(), () => openManualForm(null, manualDeps));
   renderAccount();
   renderLivePill();
 }
