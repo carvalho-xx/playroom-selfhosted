@@ -1675,7 +1675,10 @@ async function api(method, url, body) {
   throw err;
 }
 
-const manualDeps = { api, caseArt, img, esc, load, openGame, gameById, PLATFORMS };
+const manualDeps = {
+  api, caseArt, img, esc, load, openGame, gameById, PLATFORMS,
+  get igdbEnabled() { return Boolean(state.lib?.igdbEnabled); },
+};
 
 // ---------- Navigation ----------
 const currentRoute = () => location.hash.replace(/^#\/?/, '');
@@ -1914,6 +1917,7 @@ function renderLoginPage() {
   $('#notices').innerHTML = '';
   $('#footer').textContent = '';
   $('#syncBtn').hidden = true;
+  $('#manualTopbarBtn')?.remove();
   $('#live').hidden = true;
   $('#account').innerHTML = '';
   app.innerHTML = `<section class="auth-page"><div class="auth-card">
@@ -1928,6 +1932,7 @@ function renderSetup() {
   $('#notices').innerHTML = '';
   $('#footer').textContent = '';
   $('#syncBtn').hidden = true;
+  $('#manualTopbarBtn')?.remove();
   $('#live').hidden = true;
   $('#account').innerHTML = '';
   const st = (state.setup ??= { step: 1, values: {}, invalid: [], error: null });

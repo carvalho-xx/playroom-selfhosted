@@ -52,7 +52,7 @@ const mt = (key, vars = {}) => String(labels()[key] ?? LABELS.en[key] ?? key).re
 const optionList = (values, selected, label = (v) => v) => values.map((v) => `<option value="${v}" ${v === selected ? 'selected' : ''}>${label(v)}</option>`).join('');
 
 export function registerManualPlatforms(platforms, groups, noAchievements) {
-  platforms.emulator = { get label() { return mt('manual'); }, color: COLORS.emulator };
+  platforms.emulator = { get label() { return mt('emulator'); }, color: COLORS.emulator };
   platforms.mobile = { get label() { return mt('mobile'); }, color: COLORS.mobile };
   platforms.other = { get label() { return mt('other'); }, color: COLORS.other };
   if (!groups.emu.members.includes('emulator')) groups.emu.members.push('emulator');
@@ -97,7 +97,7 @@ export function manualGameTags(game, esc) {
 export function openManualForm(game, deps, preset = {}) {
   const raw = game?.raw || game || {};
   const platform = PLATFORMS.includes(preset.platform) ? preset.platform : PLATFORMS.includes(raw.platform) ? raw.platform : 'pc';
-  const fallbackSystem = SYSTEMS[platform].includes(raw.system) || raw.system ? raw.system : DEFAULTS[platform];
+  const fallbackSystem = raw.system || DEFAULTS[platform];
   const formState = {
     id: game?.manual ? game.id : null,
     title: raw.title || '', platform,
@@ -106,6 +106,7 @@ export function openManualForm(game, deps, preset = {}) {
     emulator: raw.emulator || '', hours: raw.hours ?? '', lastPlayed: raw.lastPlayed ? String(raw.lastPlayed).slice(0, 10) : '',
     completed: Boolean(raw.completed), online: Boolean(raw.online), note: raw.note || '', cover: raw.cover || '', banner: raw.banner || '',
     igdbId: raw.igdbId ?? null, timeToBeat: raw.timeToBeat ?? '', url: raw.url || '', results: null, searching: false, error: null,
+    previousStore: preset.store && STORES.includes(preset.store) ? preset.store : raw.store || 'other', advancedOpen: false,
   };
   const dialog = document.getElementById('gamepage');
   const draw = () => drawManualForm(formState, deps, game, draw);
@@ -128,9 +129,9 @@ function drawManualForm(f, deps, original, redraw) {
           ${f.platform === 'pc' ? `<label class="field"><span>${mt('store')}</span><select class="select" name="store">${optionList(STORES, f.store, (s) => s === 'other' ? mt('other') : mt(s))}</select></label>` : ''}
           ${f.platform === 'emulator' ? `<label class="field"><span>${mt('emulatorName')}</span><input class="select" name="emulator" list="manualEmulators" maxlength="60" value="${deps.esc(f.emulator)}" placeholder="${mt('emulatorPh')}"><datalist id="manualEmulators">${EMULATORS.map((v) => `<option value="${v}">`).join('')}</datalist></label>` : ''}
         </div>
-        <label class="field"><span>${mt('title')}</span><div class="pick-form"><input class="search" name="title" required maxlength="150" value="${deps.esc(f.title)}" placeholder="${mt('titlePh')}"><button class="btn ghost" type="button" id="manualSearch">${mt('search')}</button></div></label>
+        <label class="field"><span>${mt('title')}</span><div class="pick-form"><input class="search" name="title" required maxlength="150" value="${deps.esc(f.title)}" placeholder="${mt('titlePh')}">${deps.igdbEnabled ? `<button class="btn ghost" type="button" id="manualSearch">${mt('search')}</button>` : ''}</div></label>
         ${f.searching ? `<p class="muted">${mt('searching')}</p>` : ''}
-        ${f.results?.length ? `<div class="pick-grid">${f.results.map((r, i) => `<button type="button" class="pick-item ${f.igdbId === r.id ? 'is-picked' : ''}" data-manual-pick="${i}" title="${deps.esc(r.name)}"><div class="case">${deps.img(r.thumb || r.cover, [], { eager: true })}</div><span>${deps.esc(r.name)}</span><em>${r.year || ''}</em></button>`).join('')}</div>` : ''}
+        ${f.results?.length ? `<div class="pick-grid">${f.results.map((r, i) => `<button type="button" class="pick-item ${f.igdbId === r.id ? 'is-picked' : ''}" data-manual-pick="${i}" title="${deps.esc(r.name)}"><div class="case">${deps.img(r.thumb || r.cover, [], { eager: true })}</div><span>${deps.esc(r.name)}</span><em>${deps.esc(r.year || '')}</em></button>`).join('')}</div>` : ''}
         ${f.results && !f.results.length && !f.searching && !f.error ? `<p class="muted">${mt('noResults')}</p>` : ''}
         <div class="field-row">
           <label class="field"><span>${mt('system')}</span><input class="select" name="system" list="manualSystems" maxlength="60" value="${deps.esc(f.system)}"><datalist id="manualSystems">${systems.map((v) => `<option value="${deps.esc(v)}">`).join('')}</datalist></label>
@@ -141,11 +142,11 @@ function drawManualForm(f, deps, original, redraw) {
           <div class="field checks"><label><input type="checkbox" name="completed" ${f.completed ? 'checked' : ''}> ${mt('completed')}</label><label><input type="checkbox" name="online" ${f.online ? 'checked' : ''}> ${mt('online')}</label></div>
         </div>
         <label class="field"><span>${mt('note')}</span><input class="select" name="note" maxlength="300" value="${deps.esc(f.note)}"></label>
-        <details class="manual-advanced"><summary>${mt('advanced')}</summary><div class="nin-fields">
-          <label class="field"><span>${mt('cover')}</span><input class="select" type="url" name="cover" value="${deps.esc(f.cover)}" placeholder="https://…"></label>
-          <label class="field"><span>${mt('banner')}</span><input class="select" type="url" name="banner" value="${deps.esc(f.banner)}" placeholder="https://…"></label>
+        <details class="manual-advanced" ${f.advancedOpen ? 'open' : ''}><summary>${mt('advanced')}</summary><div class="nin-fields">
+          <label class="field"><span>${mt('cover')}</span><input class="select" type="url" pattern="https://.*" name="cover" value="${deps.esc(f.cover)}" placeholder="https://…"></label>
+          <label class="field"><span>${mt('banner')}</span><input class="select" type="url" pattern="https://.*" name="banner" value="${deps.esc(f.banner)}" placeholder="https://…"></label>
           <div class="field-row"><label class="field"><span>${mt('timeToBeat')}</span><input class="select" type="number" name="timeToBeat" min="0.1" max="10000" step="0.1" value="${deps.esc(f.timeToBeat)}"></label>
-          <label class="field"><span>${mt('url')}</span><input class="select" type="url" name="url" value="${deps.esc(f.url)}" placeholder="https://…"></label></div>
+          <label class="field"><span>${mt('url')}</span><input class="select" type="url" pattern="https://.*" name="url" value="${deps.esc(f.url)}" placeholder="https://…"></label></div>
         </div></details>
         ${f.error ? `<p class="form-error">${deps.esc(f.error)}</p>` : ''}
         <div class="reel-actions"><button class="btn" type="submit">${mt('save')}</button><button class="btn ghost" type="button" id="manualCancel">${mt('cancel')}</button>${f.id ? `<button class="btn ghost danger" type="button" id="manualDelete">${mt('delete')}</button>` : ''}</div>
@@ -154,6 +155,10 @@ function drawManualForm(f, deps, original, redraw) {
   </form>`;
 
   const form = document.getElementById('manualForm');
+  const isCurrentForm = () => {
+    const dialog = document.getElementById('gamepage');
+    return dialog?.open && document.getElementById('manualForm') === form;
+  };
   const keep = () => {
     const fd = new FormData(form);
     Object.assign(f, {
@@ -163,23 +168,29 @@ function drawManualForm(f, deps, original, redraw) {
       banner: fd.get('banner') ?? f.banner, timeToBeat: fd.get('timeToBeat') ?? f.timeToBeat, url: fd.get('url') ?? f.url,
     });
   };
+  form.querySelector('.manual-advanced')?.addEventListener('toggle', (event) => {
+    f.advancedOpen = event.currentTarget.open;
+  });
   form.elements.platform.addEventListener('change', () => {
     keep();
+    if (f.platform === 'pc') f.previousStore = f.store;
     f.platform = form.elements.platform.value;
     f.system = DEFAULTS[f.platform];
-    f.store = f.platform === 'pc' ? 'other' : f.store;
+    f.store = f.platform === 'pc' ? f.previousStore || 'other' : f.store;
     f.emulator = '';
     f.error = null;
     redraw();
   });
-  document.getElementById('manualSearch').addEventListener('click', async () => {
+  document.getElementById('manualSearch')?.addEventListener('click', async () => {
     keep();
     if (!f.title.trim()) return;
-    f.searching = true; f.error = null; redraw();
+    const button = document.getElementById('manualSearch');
+    f.searching = true; f.error = null; if (button) button.disabled = true; redraw();
     try {
       f.results = (await deps.api('GET', `api/covers?q=${encodeURIComponent(f.title)}&system=${encodeURIComponent(f.system)}`)).results;
-    } catch (e) { f.results = []; f.error = e.message; }
-    f.searching = false; redraw();
+    } catch (e) { f.results = []; f.error = e.data?.message || e.message; }
+    f.searching = false;
+    if (isCurrentForm()) redraw();
   });
   form.querySelectorAll('[data-manual-pick]').forEach((button) => button.addEventListener('click', () => {
     keep();
@@ -193,11 +204,13 @@ function drawManualForm(f, deps, original, redraw) {
   });
   document.getElementById('manualDelete')?.addEventListener('click', async () => {
     if (!confirm(mt('deleteConfirm', { title: f.title }))) return;
+    const button = document.getElementById('manualDelete');
+    if (button) button.disabled = true;
     try {
       await deps.api('DELETE', `api/manual/${encodeURIComponent(f.id)}`);
       document.getElementById('gamepage').close();
       await deps.load();
-    } catch (e) { f.error = e.message; redraw(); }
+    } catch (e) { f.error = e.data?.message || e.message; if (button) button.disabled = false; redraw(); }
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -209,11 +222,13 @@ function drawManualForm(f, deps, original, redraw) {
       completed: f.completed, online: f.online, note: f.note || null, cover: f.cover || null, banner: f.banner || null,
       igdbId: f.igdbId, timeToBeat: f.timeToBeat === '' ? null : Number(f.timeToBeat), url: f.url || null,
     };
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
     try {
       const { id } = await deps.api(f.id ? 'PUT' : 'POST', `api/manual${f.id ? `/${encodeURIComponent(f.id)}` : ''}`, body);
       await deps.load();
       if (deps.gameById(id)) deps.openGame(id);
       else document.getElementById('gamepage').close();
-    } catch (e) { f.error = e.message; redraw(); }
+    } catch (e) { f.error = e.data?.message || e.message; if (submit) submit.disabled = false; redraw(); }
   });
 }

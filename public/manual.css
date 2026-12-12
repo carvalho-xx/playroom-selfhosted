@@ -48,5 +48,10 @@
 }
 
 @media (max-width: 560px) {
-  .manual-topbar { max-width: 82px; overflow: hidden; text-overflow: ellipsis; }
+  .manual-topbar {
+    max-width: none;
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.15;
+  }
 }
