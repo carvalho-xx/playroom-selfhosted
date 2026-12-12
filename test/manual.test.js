@@ -216,6 +216,75 @@ test('incremental refresh replaces only manual games and preserves hybrid platfo
   }
 });
 
+test('store edge cases preserve nulls, platform cleanup and completedAt', () => {
+  const dir = tempDir();
+  try {
+    const zero = upsertManual(dir, { title: 'Zero hours', platform: 'pc', hours: 0, store: '' });
+    assert.equal(zero.entry.hours, 0);
+    assert.equal(syncManual(dir).games.find((game) => game.id === zero.id).hours, 0);
+
+    const nullHours = upsertManual(dir, { title: 'Null hours', platform: 'pc', hours: null });
+    assert.equal(nullHours.entry.hours, null);
+
+    const pc = upsertManual(dir, { title: 'Platform cleanup', platform: 'pc', store: 'gog', emulator: 'Dolphin' });
+    assert.equal(pc.entry.store, 'gog');
+    assert.equal(pc.entry.emulator, null);
+
+    const toEmulator = upsertManual(dir, { platform: 'emulator', emulator: 'Dolphin' }, pc.id);
+    assert.equal(toEmulator.entry.store, null);
+    assert.equal(toEmulator.entry.emulator, 'Dolphin');
+
+    const completed = upsertManual(dir, { title: 'Completed record', platform: 'other', completed: true });
+    const data = readManual(dir);
+    data.games.find((game) => game.id === completed.id).completedAt = '2026-11-20T18:00:00.000Z';
+    fs.writeFileSync(manualFile(dir), JSON.stringify(data));
+    const preserved = upsertManual(dir, { title: 'Completed record renamed' }, completed.id);
+    assert.equal(preserved.entry.completedAt, '2026-11-20T18:00:00.000Z');
+    assert.equal(syncManual(dir).games.find((game) => game.id === completed.id).completedAt, '2026-11-20T00:00:00.000Z'.replace('T00:00:00.000Z', 'T18:00:00.000Z'));
+
+    fs.writeFileSync(manualFile(dir), '{broken json');
+    assert.throws(() => readManual(dir), /not valid JSON/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('concurrent manual refresh calls are serialized and re-read the latest library', async () => {
+  const dir = tempDir();
+  try {
+    upsertManual(dir, { title: 'Concurrent manual', platform: 'emulator', system: 'SNES' });
+    let library = { games: [{ id: 'steam-1', platform: 'pc', manual: false, title: 'Steam' }], platforms: {} };
+    let enrichmentCount = 0;
+    let releaseEnrichment;
+    const enrichmentGate = new Promise((resolve) => { releaseEnrichment = resolve; });
+    const deps = {
+      config: { dataDir: dir, igdb: {} },
+      readLibrary: () => library,
+      writeAtomic: (_file, next) => { library = next; },
+      libraryFile: () => path.join(dir, 'library.json'),
+      runSync: async () => {},
+      enrichFromIgdb: async () => { enrichmentCount++; await enrichmentGate; },
+      recordSnapshot: () => {}, readNotes: () => ({}),
+      computeStats: (games) => ({ games: games.length }), log: () => {}, waitForRunning: async () => {},
+    };
+
+    const first = refreshManualLibrary(deps);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = refreshManualLibrary(deps);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    library = { ...library, games: [...library.games, { id: 'new-api-game', platform: 'nintendo', title: 'API game' }] };
+    releaseEnrichment();
+    await Promise.all([first, second]);
+
+    assert.equal(enrichmentCount, 2);
+    assert.ok(library.games.some((game) => game.id === 'steam-1'));
+    assert.ok(library.games.some((game) => game.id === 'new-api-game'));
+    assert.equal(library.games.filter((game) => game.manual).length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('IGDB enrichment never replaces a manually selected cover', async () => {
   const dir = tempDir();
   try {
@@ -235,6 +304,66 @@ test('IGDB enrichment never replaces a manually selected cover', async () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('manual API is unavailable in demo mode', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'playroom-manual-demo-'));
+  const port = 24000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd: ROOT,
+    env: {
+      ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dir,
+      DEMO: 'true', VISIBILITY: 'public', PRESENCE_INTERVAL_SECONDS: '0', SYNC_INTERVAL_HOURS: '0',
+      STEAM_API_KEY: '', IGDB_CLIENT_ID: '', IGDB_CLIENT_SECRET: '',
+    },
+  });
+  let childLogs = '';
+  child.stdout.on('data', (data) => { childLogs += data; });
+  child.stderr.on('data', (data) => { childLogs += data; });
+  try {
+    for (let i = 0; i < 80 && !childLogs.includes('Listening on'); i++) {
+      if (child.exitCode !== null) throw new Error(`demo server exited:\n${childLogs}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.match(childLogs, /Listening on/);
+    const response = await fetch(`http://127.0.0.1:${port}/api/manual`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Demo game', platform: 'pc' }),
+    });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, 'demo');
+  } finally {
+    if (child.exitCode === null) {
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      child.kill();
+      await exited;
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('HTTP manual routes cover invalid contracts and duplicate IDs', async () => {
+  assert.equal((await req('POST', '/api/manual/bad-id', { title: 'Bad route', platform: 'pc' })).status, 400);
+  assert.equal((await req('PUT', '/api/manual', { title: 'Missing id', platform: 'pc' })).status, 400);
+  assert.equal((await req('PUT', '/api/manual/manual-000000000001', { title: 'Missing game', platform: 'pc' })).status, 404);
+  assert.equal((await req('GET', '/api/manual/manual-000000000001')).status, 404);
+  assert.equal((await req('GET', '/api/manual/not-an-id')).status, 404);
+
+  const body = await fetch(BASE + '/api/manual', {
+    method: 'POST',
+    headers: { Cookie: session, 'Content-Type': 'text/plain' },
+    body: '{not json}',
+  });
+  assert.equal(body.status, 400);
+
+  const first = await req('POST', '/api/manual', { title: 'Duplicate contract', platform: 'other', system: 'Web' });
+  assert.equal(first.status, 200, await first.clone().text());
+  const duplicate = await req('POST', '/api/manual', { title: ' Duplicate contract ', platform: 'other', system: 'Web' });
+  assert.equal(duplicate.status, 400);
+  assert.equal((await duplicate.json()).error, 'exists');
+  const firstRecord = (await (await req('GET', '/api/manual')).json()).games.find((game) => game.title === 'Duplicate contract');
+  if (firstRecord) assert.equal((await req('DELETE', `/api/manual/${firstRecord.id}`)).status, 200);
 });
 
 test('HTTP manual CRUD is owner-only, same-origin and reflected in the library', async () => {
